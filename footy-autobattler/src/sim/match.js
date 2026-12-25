@@ -1,6 +1,6 @@
 // Match engine: rules, physics, contacts and stats. It asks a brain (ai.js) what each player
 // wants and applies that with limited acceleration, skill error and tackles.
-import { FORMATION, KEEPER, KICK, KICKOFF, MATCHUP, PITCH, PLAYER, TACKLE, THINK, TIME, TOUCH, TRAIT_FX } from './config.js';
+import { FORMATION, FORMATIONS, KEEPER, KICK, KICKOFF, MATCHUP, PITCH, PLAYER, TACKLE, THINK, TIME, TOUCH, TRAIT_FX } from './config.js';
 import { createRng } from './rng.js';
 import { BALL, createBall, launch, predictBall, stepBall, stepBallInNet } from './ball.js';
 import { chooseCall, decide } from './ai.js';
@@ -12,11 +12,12 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const fx = (def) => TRAIT_FX[def.trait] ?? {};
 const CALLS = ['push', 'hold', 'wide'];
 
-export function createMatch({ teams, seed = 1, calls = ['hold', 'hold'], brains = [decide, decide], autoCall = [false, false] }) {
+export function createMatch({ teams, formations = ['1-2-1', '1-2-1'], seed = 1, calls = ['hold', 'hold'], brains = [decide, decide], autoCall = [false, false] }) {
   const rng = createRng(seed);
   const events = [];
   const ball = createBall();
   const call = calls.slice();
+  const teamFormations = formations.map((k) => FORMATIONS[k] ?? FORMATIONS['1-2-1']);
   const benches = teams.map((t) => (t.bench ?? []).slice());
   const subsUsed = [false, false];
 
@@ -24,7 +25,7 @@ export function createMatch({ teams, seed = 1, calls = ['hold', 'hold'], brains 
   teams.forEach((t, team) => t.players.forEach((def, slot) => {
     const id = players.some((p) => p.id === def.id) ? `t${team}_${def.id}` : def.id;
     players.push({
-      id, team, slot, role: FORMATION[slot].role, def, x: 0, z: 0, vx: 0, vz: 0, heading: team ? Math.PI : 0,
+      id, team, slot, role: teamFormations[team].slots[slot].role, def, x: 0, z: 0, vx: 0, vz: 0, heading: team ? Math.PI : 0,
       action: 'idle', actionT: 0, fatigue: 0, diveDir: 0, diveY: 0,
     });
   }));
@@ -59,8 +60,10 @@ export function createMatch({ teams, seed = 1, calls = ['hold', 'hold'], brains 
 
   // ---------- phases ----------
   function kickoffSpot(p) {
-    const f = FORMATION[p.slot], s = sideOf(p.team);
-    const at = p.role === 'fwd' && p.team === kickTeam ? { x: KICKOFF.takerX, z: 0 } : f;
+    const slots = teamFormations[p.team].slots;
+    const f = slots[p.slot], s = sideOf(p.team);
+    const takerSlot = slots.findLastIndex((sl) => sl.role === 'fwd');
+    const at = p.slot === takerSlot && p.team === kickTeam ? { x: KICKOFF.takerX, z: 0 } : f;
     const deeper = p.team !== kickTeam && (p.role === 'def' || p.role === 'mid') ? KICKOFF.sit : 0;
     return { x: (at.x - deeper) * s, z: at.z * s };
   }
@@ -129,6 +132,7 @@ export function createMatch({ teams, seed = 1, calls = ['hold', 'hold'], brains 
     const mine = (id) => players[ix(id)]?.team === team;
     const view = {
       t: now, clock: state.clock, half: state.half, score: [state.score[team], state.score[1 - team]],
+      formation: teamFormations[team],
       all, owner, side: owner ? (owner.team === team ? 'us' : 'them') : 'loose', lastSide: lastTeam === team ? 'us' : 'them',
       kickoff: !lastKick && now - playStart < 2, sinceKickoff: now - playStart,
       inHands: holding, // a keeper is holding the ball and cannot be tackled
@@ -156,10 +160,13 @@ export function createMatch({ teams, seed = 1, calls = ['hold', 'hold'], brains 
       strike(p, 'kick');
     }
     if (out.tackle && r.tackleCd <= 0 && r.busy <= 0 && ball.ownerId === out.tackle && !holding) {
-      if (Math.hypot(ball.x - p.x, ball.z - p.z) < TACKLE.reach + 0.25) {
-        r.tackle = { id: out.tackle, wait: TACKLE.resolve };
+      const dBall = Math.hypot(ball.x - p.x, ball.z - p.z);
+      if (dBall < TACKLE.reach + 0.25) {
+        const pSpd = Math.hypot(p.vx, p.vz);
+        const slide = dBall > 0.95 || pSpd > 4.2;
+        r.tackle = { id: out.tackle, wait: TACKLE.resolve, slide };
         r.tackleCd = TACKLE.cooldown;
-        strike(p, 'tackle');
+        strike(p, slide ? 'tackle' : 'poke');
       }
     }
     if (out.dive && r.dive <= 0 && r.busy <= 0) {
@@ -230,7 +237,7 @@ export function createMatch({ teams, seed = 1, calls = ['hold', 'hold'], brains 
     }
     // Animation state
     p.actionT += dt;
-    const hold = { kick: PLAYER.kickTime, tackle: PLAYER.tackleTime, stumble: PLAYER.stumble, dive: KEEPER.diveTime }[p.action];
+    const hold = { kick: PLAYER.kickTime, tackle: PLAYER.tackleTime, poke: 0.28, chest: 0.28, head: 0.28, stumble: PLAYER.stumble, dive: KEEPER.diveTime }[p.action];
     if (hold ? p.actionT >= hold : p.action !== 'celebrate') {
       setAction(p, r.busy > 0 && r.dive <= 0 ? 'stumble' : speed > (p.action === 'run' ? 0.35 : 0.7) ? 'run' : 'idle');
     }
@@ -356,7 +363,18 @@ export function createMatch({ teams, seed = 1, calls = ['hold', 'hold'], brains 
       const hard = clamp((rel - TOUCH.easySpeed) / (TOUCH.hardSpeed - TOUCH.easySpeed), 0, 1);
       const skill = theirs ? p.def.tackle : p.def.pass;
       const clean = 1 - hard * (0.75 - 0.045 * skill) - (theirs && speed > 6 ? 0.22 : 0);
-      if (rng.chance(clean)) { gainBall(p); return; }
+      if (rng.chance(clean)) {
+        const y = ball.y;
+        gainBall(p);
+        if (y > TOUCH.chestHeight) {
+          strike(p, 'head');
+          ball.y = Math.min(ball.y, 1.55);
+        } else if (y > TOUCH.footHeight) {
+          strike(p, 'chest');
+          ball.y = Math.min(ball.y, 1.05);
+        }
+        return;
+      }
       if (theirs) lastKick.resolved = true;
       deflect(p, 0.38, 0.8);
       return;

@@ -1,8 +1,8 @@
 // Full screens and panels. Each function returns an element; behaviour comes in as callbacks.
 import { h, face, shirtIcon, callDiagram, ICON, ROLE_SHORT, CALL_TEXT, STYLE_TEXT } from './dom.js';
+import { FORMATIONS, FORMATION_KEYS } from '../sim/config.js';
 import { ROLE_LABEL, STAT_LABEL, STATS, TRAITS, HOME_COLORS } from '../run/data.js';
 
-const SLOTS = [{ role: 'gk', x: 11, y: 50 }, { role: 'def', x: 34, y: 50 }, { role: 'mid', x: 56, y: 20 }, { role: 'mid', x: 56, y: 80 }, { role: 'fwd', x: 81, y: 50 }];
 const HOME = HOME_COLORS.shirt, KEEP = HOME_COLORS.keeper;
 const shirtFor = (p) => (p.role === 'gk' ? KEEP : HOME);
 const button = (label, onclick, cls = '') => h('button.btn', { onclick, class: cls }, label);
@@ -23,9 +23,26 @@ export function titleScreen({ canContinue, onNew, onContinue }) {
     h('div.row', {}, canContinue ? button('Continue', onContinue, 'main') : null, button('New run', onNew, canContinue ? '' : 'main'))));
 }
 
+export function draftScreen(run, { onPick, onQuit }) {
+  const d = run.state.draft;
+  const pickLabel = d.round < 2 ? `Starter #${run.state.lineup.length + 1}` : `Bench #${run.state.bench.length + 1}`;
+  const cards = d.choices.map((p, i) => h('button.draftpick', { onclick: () => onPick(i) },
+    playerCard(p),
+    h('span.pickcta', {}, `Draft ${p.name}`)));
+  const squad = run.state.squad.map((p, i) => h('div.chip', {},
+    h('span.cface', { html: face(p, shirtFor(p)) }),
+    h('span', {}, h('b', {}, p.name), h('small', {}, `${ROLE_SHORT[p.role]} · ${i < 5 ? 'XI' : 'Bench'}`))));
+  return h('section.screen.draft', {},
+    h('header', {}, h('button.wordmark', { onclick: onQuit }, 'Sunday Five'), h('div.lifebox', {}, `Draft ${d.round + 1} / ${d.total}`)),
+    h('div.draftbody', {},
+      h('div.drafthead', {}, h('h2', {}, `Pick your ${ROLE_LABEL[d.role]}`), h('p', {}, `Adding ${pickLabel} to your 7-man cup squad.`)),
+      h('div.draftgrid', {}, cards)),
+    h('footer', {}, h('span.cap', {}, 'Your squad'), squad));
+}
+
 export function mapScreen(run, { onEnter, onQuit }) {
   const { state, nodes } = run, open = new Set(run.available()), last = Math.max(...nodes.map((n) => n.col));
-  const pos = (n) => ({ x: 6.5 + (n.col / last) * 87, y: n.row === 0.5 ? 50 + (n.col % 4 === 0 ? 0 : 6) : n.row ? 77 + (n.col % 2) * 4 : 24 - (n.col % 2) * 4 });
+  const pos = (n) => ({ x: 6.5 + (n.col / last) * 87, y: 50 + (n.col % 2 === 0 ? -4 : 4) });
   const visited = new Set(state.visited), order = state.visited;
   let paths = '';
   for (const n of nodes) for (const id of n.next) {
@@ -40,7 +57,7 @@ export function mapScreen(run, { onEnter, onQuit }) {
       class: [n.type, n.boss ? 'boss' : '', can ? 'open' : '', done ? 'done' : '', res ? res.outcome : ''].join(' '), style: `left:${p.x}%;top:${p.y}%`, disabled: !can, onclick: () => onEnter(n.id),
       'data-id': n.id, 'aria-label': n.title,
     }, h('span.disc', { html: n.boss ? ICON.cup : n.type === 'match' ? shirtIcon(n.opponent.colors) : ICON.note }, done && !res ? h('span.flag', { html: ICON.tick }) : null, res ? h('span.flag', {}, res.score.join('-')) : null),
-    h('span.label', {}, h('b', {}, n.title), n.type === 'match' ? strength(n.opponent.strength) : null)));
+    h('span.label', {}, n.stage ? h('small.stage', {}, n.stage) : null, h('b', {}, n.title), n.type === 'match' ? strength(n.opponent.strength) : null)));
   }
   const detail = h('div.detail');
   const chips = state.squad.map((p) => h('button.chip', {
@@ -63,7 +80,7 @@ export function eventCard(node, { onChoose, onDone }) {
 }
 
 export function lineupScreen(run, { onPlay, onChange }) {
-  const o = run.node().opponent, pitch = h('div.minipitch'), bench = h('div.benchrow'), side = h('div.sideinfo'), msg = h('div.msg');
+  const o = run.node().opponent, pitch = h('div.minipitch'), bench = h('div.benchrow'), side = h('div.sideinfo'), msg = h('div.msg'), formBar = h('div.formbar');
   let sel = null, shown = run.state.lineup[4];
   const pick = (id) => {
     shown = id; msg.textContent = '';
@@ -81,18 +98,24 @@ export function lineupScreen(run, { onPlay, onChange }) {
   };
   const token = (id, slot) => {
     const p = run.player(id), off = slot && slot.role !== p.role;
-    return h('button.token', { class: `${sel === id ? 'sel' : ''} ${sel && sel !== id ? 'swap' : ''} ${p.injured ? 'out' : ''}`, style: slot ? `left:${slot.x}%;top:${slot.y}%` : '', onclick: () => pick(id), 'data-id': id },
-      h('span.tface', { html: face(p, slot?.role === 'gk' || (!slot && p.role === 'gk') ? KEEP : HOME) }), h('span.tname', {}, p.name), h('span.trole', { class: off ? 'off' : '' }, ROLE_SHORT[p.role]), p.injured ? h('span.hurt', { html: ICON.hurt }) : null);
+    return h('button.token', { class: `${sel === id ? 'sel' : ''} ${sel && sel !== id ? 'swap' : ''} ${p.injured ? 'out' : ''}`, style: slot ? `left:${slot.uiX}%;top:${slot.uiY}%` : '', onclick: () => pick(id), 'data-id': id },
+      h('span.tface', { html: face(p, slot?.role === 'gk' || (!slot && p.role === 'gk') ? KEEP : HOME) }), h('span.tname', {}, p.name), h('span.trole', { class: off ? 'off' : '' }, slot ? `${slot.label} · ${ROLE_SHORT[p.role]}` : ROLE_SHORT[p.role]), p.injured ? h('span.hurt', { html: ICON.hurt }) : null);
   };
   const draw = () => {
-    pitch.replaceChildren(h('div.lines', { html: '<svg viewBox="0 0 160 100" preserveAspectRatio="none"><path d="M80 0V100M0 26Q26 26 26 50T0 74M160 26Q134 26 134 50T160 74"/><ellipse cx="80" cy="50" rx="13" ry="13"/></svg>' }), ...run.state.lineup.map((id, i) => token(id, SLOTS[i])));
+    const f = FORMATIONS[run.state.formation || '1-2-1'];
+    formBar.replaceChildren(
+      h('span.cap', {}, 'Formation'),
+      ...FORMATION_KEYS.map((k) => h('button.fbtn', { class: k === f.key ? 'sel' : '', onclick: () => { run.setFormation(k); onChange?.(); draw(); } }, k)),
+      h('span.fdesc', {}, f.desc),
+    );
+    pitch.replaceChildren(h('div.lines', { html: '<svg viewBox="0 0 160 100" preserveAspectRatio="none"><path d="M80 0V100M0 26Q26 26 26 50T0 74M160 26Q134 26 134 50T160 74"/><ellipse cx="80" cy="50" rx="13" ry="13"/></svg>' }), ...run.state.lineup.map((id, i) => token(id, f.slots[i])));
     bench.replaceChildren(h('span.benchlabel', {}, sel ? 'Click a player to swap' : 'Bench (click two to swap)'), ...run.state.bench.map((id) => token(id)), msg);
     side.replaceChildren(playerCard(run.player(shown) ?? run.player(run.state.lineup[4])));
   };
   draw();
   return h('section.screen.lineup', {}, h('div.lgrid', {},
-    h('div.left', {}, pitch, bench),
-    h('div.right', {}, h('div.versus', {}, h('div.vshirt', { html: shirtIcon(o.colors) }), h('div', {}, h('b', {}, o.name), strength(o.strength), h('span', {}, `Likes to ${STYLE_TEXT[o.style]}`))), side, button('Kick off', onPlay, 'main'))));
+    h('div.left', {}, formBar, pitch, bench),
+    h('div.right', {}, h('div.versus', {}, h('div.vshirt', { html: shirtIcon(o.colors) }), h('div', {}, h('b', {}, o.name), strength(o.strength), h('span', {}, `${o.formation || '1-2-1'} · Likes to ${STYLE_TEXT[o.style]}`))), side, button('Kick off', onPlay, 'main'))));
 }
 
 const CALLS = [
@@ -110,20 +133,27 @@ const scoreline = (s, teams) => h('div.scoreline', {}, h('span', { html: shirtIc
 
 /** onGo({call, sub: null|{offId, benchIndex}}) */
 export function halftimePanel(match, setup, current, { onGo }) {
-  let call = current, off = null, on = null;
-  const calls = h('div.calls'), subs = h('div.subs'), bench = setup.teams[0].bench;
+  let call = current, off = null, on = null, inspect = null;
+  const calls = h('div.calls'), subs = h('div.subs'), subInfo = h('div.subinfo'), bench = setup.teams[0].bench;
   const five = match.state.players.filter((p) => p.team === 0);
+  const summary = (p) => {
+    const keys = p.role === 'gk' ? ['keep', 'pass', 'pace'] : ['pace', 'pass', 'shot', 'tackle'];
+    const stats = keys.map((k) => `${STAT_LABEL[k].slice(0, 3)} ${p[k]}`).join(' · ');
+    const tr = p.trait && TRAITS[p.trait] ? ` · ${TRAITS[p.trait].label}` : '';
+    return `${p.name} (${ROLE_LABEL[p.role]}) — ${stats}${tr}`;
+  };
   const draw = () => {
     calls.replaceChildren(...CALLS.map(([k, hint, when]) => h('button.opt.callopt', { class: k === call ? 'sel' : '', 'data-call': k, onclick: () => { call = k; draw(); } }, h('span', { html: callDiagram(k) }), h('b', {}, CALL_TEXT[k]), h('span', {}, hint), h('span.when', {}, when))));
     const chip = (p, sel, tired, onclick, dis, d) => h('button.sub', { class: sel ? 'sel' : '', disabled: dis, onclick, ...d }, h('span.cface', { html: face(p, shirtFor(p)) }), h('b', {}, p.name), h('small', {}, ROLE_SHORT[p.role]), tired === null ? null : h('span.legs', { 'aria-label': 'Energy' }, h('i', { style: `width:${Math.round((1 - tired) * 100)}%;background:${tired > 0.55 ? '#e8503f' : tired > 0.3 ? '#f0a92e' : '#4fa84a'}` })));
     const ready = off !== null && on !== null;
-    subs.replaceChildren(h('div.subgroup', {}, h('span.cap', {}, 'Off'), h('div.row', {}, five.map((p) => chip(p.def, off === p.id, p.fatigue, () => { off = off === p.id ? null : p.id; draw(); }, false, { 'data-off': p.id })))),
-      h('div.subgroup', {}, h('span.cap', {}, 'On'), h('div.row', {}, bench.map((p, i) => chip(p, on === i, null, () => { on = on === i ? null : i; draw(); }, p.injured, { 'data-on': i })))));
-    go.textContent = ready ? `Bring on ${bench[on].name}` : 'Second half';
+    subs.replaceChildren(h('div.subgroup', {}, h('span.cap', {}, 'Take off'), h('div.row', {}, five.map((p) => chip(p.def, off === p.id, p.fatigue, () => { off = off === p.id ? null : p.id; inspect = p.def; draw(); }, false, { 'data-off': p.id })))),
+      h('div.subgroup', {}, h('span.cap', {}, 'Bring on'), h('div.row', {}, bench.map((p, i) => chip(p, on === i, null, () => { on = on === i ? null : i; inspect = p; draw(); }, p.injured, { 'data-on': i })))));
+    subInfo.textContent = inspect ? summary(inspect) : 'Optional: pick a starter to take off and a bench player to bring on.';
+    go.textContent = ready ? `Sub in ${bench[on].name}` : 'Second half';
   };
   const go = button('Second half', () => onGo({ call, sub: off !== null && on !== null ? { offId: off, benchIndex: on } : null }), 'main');
   draw();
-  return h('div.veil.low', {}, h('div.panel.half', {}, h('div.halfhead', {}, h('h2', {}, 'Half time'), scoreline(match.state, setup.teams), statLines(match.state.stats)), h('div.oppcall', {}, h('span', { html: shirtIcon(setup.teams[1].colors) }), h('b', {}, setup.teams[1].name), h('span', {}, `will ${STYLE_TEXT[match.state.calls[1]]} after the break`)), calls, h('div.halffoot', {}, subs, go)));
+  return h('div.veil.low', {}, h('div.panel.half', {}, h('div.halfhead', {}, h('h2', {}, 'Half time'), scoreline(match.state, setup.teams), statLines(match.state.stats)), h('div.oppcall', {}, h('span', { html: shirtIcon(setup.teams[1].colors) }), h('b', {}, setup.teams[1].name), h('span', {}, `will ${STYLE_TEXT[match.state.calls[1]]} after the break`)), calls, subInfo, h('div.halffoot', {}, subs, go)));
 }
 
 export function resultPanel({ state, setup, result, scorers, run, onReward, onDone }) {
@@ -131,9 +161,17 @@ export function resultPanel({ state, setup, result, scorers, run, onReward, onDo
   const foot = h('div.rewards');
   const finish = (text) => foot.replaceChildren(text ? h('p', {}, text) : '', button('Continue', onDone, 'main'));
   if (result.reward) {
-    foot.append(h('span.cap', {}, 'Pick one'), h('div.opts3', {}, result.reward.map((r, i) => {
+    foot.append(h('span.cap', {}, 'Pick one reward'), h('div.opts3', {}, result.reward.map((r, i) => {
       const p = r.player ?? run.state.squad.find((x) => x.id === r.fx?.[0]?.id);
-      return h('button.opt', { onclick: () => finish(onReward(i).text) }, p ? h('span.cface', { html: face(p, shirtFor(p)) }) : null, h('b', {}, r.label), h('span', {}, r.hint ?? ''));
+      const keys = p ? (p.role === 'gk' ? ['keep', 'pass', 'pace'] : ['pace', 'pass', 'shot', 'tackle']) : [];
+      const line = p ? keys.map((k) => `${STAT_LABEL[k].slice(0, 3)} ${p[k]}`).join(' · ') : '';
+      const badge = r.kind === 'sign' ? `New ${ROLE_SHORT[p.role]}` : `${ROLE_SHORT[p.role]} · ${r.isStarter ? 'Starter' : 'Bench'}`;
+      return h('button.opt.rewopt', { onclick: () => finish(onReward(i).text) },
+        p ? h('span.cface', { html: face(p, shirtFor(p)) }) : null,
+        h('span.rbadge', {}, badge),
+        h('b', {}, r.label),
+        h('span.rhint', {}, r.hint ?? ''),
+        line ? h('small.rstats', {}, line) : null);
     })));
   } else finish('');
   const goals = (t) => h('div.scorers', {}, scorers.filter((g) => g.team === t).map((g) => h('span', {}, g.name)));

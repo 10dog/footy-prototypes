@@ -1,5 +1,6 @@
 // The run between matches: a visible track, small decisions, two strikes. Pure and serialisable.
 import { createRng } from '../sim/rng.js';
+import { FORMATIONS, FORMATION_KEYS } from '../sim/config.js';
 import { BOSS, CLUBS, EVENTS, HOME_COLORS, KEY_STATS, STAT_LABEL, clampStat, freshName, makePlayer, rating } from './data.js';
 
 export const RUN_TUNING = {
@@ -8,18 +9,20 @@ export const RUN_TUNING = {
   opponentLevel: [0, 3.9, 4.35, 4.8, 5.2, 5.75], // average stat by strength 1..5
 };
 
-// Columns of the track. Two entries = a choice of path.
+// Clean linear cup progression: 5 escalating matches with club events between rounds.
 const TRACK = [
-  [{ match: 1 }],
-  [{ event: 1 }, { event: 1 }],
-  [{ match: 1 }, { match: 2 }],
-  [{ event: 1 }, { event: 1 }],
-  [{ match: 3 }, { match: 2 }],
-  [{ event: 1 }, { event: 1 }],
-  [{ match: 3 }, { match: 4 }],
-  [{ event: 1 }],
-  [{ match: 5, boss: true }],
+  [{ match: 1, stage: 'Round 1' }],
+  [{ event: 1, stage: 'Club News' }],
+  [{ match: 2, stage: 'Round 2' }],
+  [{ event: 1, stage: 'Club News' }],
+  [{ match: 3, stage: 'Quarter-Final' }],
+  [{ event: 1, stage: 'Club News' }],
+  [{ match: 4, stage: 'Semi-Final' }],
+  [{ event: 1, stage: 'Final Prep' }],
+  [{ match: 5, boss: true, stage: 'Cup Final' }],
 ];
+const CORE_ROLES = ['gk', 'def', 'mid'];
+const DRAFT_ROLES = ['mid', 'fwd', 'def', 'fwd'];
 const SQUAD_ROLES = ['gk', 'def', 'mid', 'mid', 'fwd', 'def', 'fwd'];
 const SLOT_ROLES = ['gk', 'def', 'mid', 'mid', 'fwd'];
 
@@ -28,7 +31,7 @@ function buildNodes(rng) {
   const events = rng.shuffle(EVENTS);
   const nodes = [];
   TRACK.forEach((column, col) => column.forEach((cell, i) => {
-    const node = { id: `n${col}_${i}`, type: cell.match ? 'match' : 'event', col, row: column.length === 1 ? 0.5 : i, next: [] };
+    const node = { id: `n${col}_${i}`, type: cell.match ? 'match' : 'event', stage: cell.stage, col, row: 0.5, next: [] };
     if (cell.match) {
       const club = cell.boss ? BOSS : clubs.pop();
       node.opponent = makeOpponent(rng, club, cell.match, node.id);
@@ -41,18 +44,7 @@ function buildNodes(rng) {
     }
     nodes.push(node);
   }));
-  // Straight ahead always, plus one crossing per fork so paths can switch.
-  for (const node of nodes) {
-    const ahead = nodes.filter((n) => n.col === node.col + 1);
-    const here = nodes.filter((n) => n.col === node.col);
-    node.next = (ahead.length === 1 || here.length === 1 ? ahead : ahead.filter((n) => n.row === node.row)).map((n) => n.id);
-  }
-  for (let col = 1; col < TRACK.length - 1; col++) {
-    const here = nodes.filter((n) => n.col === col), ahead = nodes.filter((n) => n.col === col + 1);
-    if (here.length < 2 || ahead.length < 2) continue;
-    const from = rng.int(0, 1);
-    here[from].next = ahead.map((n) => n.id);
-  }
+  for (let i = 0; i < nodes.length - 1; i++) nodes[i].next = [nodes[i + 1].id];
   return nodes;
 }
 
@@ -60,18 +52,35 @@ function makeOpponent(rng, club, strength, prefix) {
   const level = RUN_TUNING.opponentLevel[strength];
   const used = new Set();
   const make = (role, i) => makePlayer(rng, `${prefix}p${i}`, role, level, { usedNames: used });
-  const all = [...SLOT_ROLES, 'def', 'fwd'].map(make);
-  return { name: club.name, colors: { ...club.colors }, strength, style: club.style, players: all.slice(0, 5), bench: all.slice(5) };
+  const formation = rng.pick(FORMATION_KEYS);
+  const all = [...FORMATIONS[formation].slots.map((s) => s.role), 'def', 'fwd'].map(make);
+  return { name: club.name, colors: { ...club.colors }, strength, style: club.style, formation, players: all.slice(0, 5), bench: all.slice(5) };
 }
 
-export function createCampaign(seed = 1) {
+function makeDraftChoices(rng, round, usedNames) {
+  const role = DRAFT_ROLES[round];
+  const baseLevel = RUN_TUNING.squadLevel + (round < 2 ? 0.25 : -0.35);
+  return [0, 1, 2].map((i) => makePlayer(rng, `d${round}_${i}`, role, baseLevel + rng.range(-0.2, 0.35), { usedNames }));
+}
+
+export function createCampaign(seed = 1, { skipDraft = false } = {}) {
   const rng = createRng(seed);
   const used = new Set();
-  const squad = SQUAD_ROLES.map((role, i) => makePlayer(rng, `s${i}`, role, RUN_TUNING.squadLevel - (i > 4 ? 0.7 : 0), { usedNames: used }));
   const nodes = buildNodes(rng);
+  let squad, lineup, bench, draft = null;
+  if (skipDraft) {
+    squad = SQUAD_ROLES.map((role, i) => makePlayer(rng, `s${i}`, role, RUN_TUNING.squadLevel - (i > 4 ? 0.7 : 0), { usedNames: used }));
+    lineup = squad.slice(0, 5).map((p) => p.id);
+    bench = squad.slice(5).map((p) => p.id);
+  } else {
+    squad = CORE_ROLES.map((role, i) => makePlayer(rng, `s${i}`, role, RUN_TUNING.squadLevel, { usedNames: used }));
+    lineup = squad.map((p) => p.id);
+    bench = [];
+    draft = { round: 0, total: DRAFT_ROLES.length, role: DRAFT_ROLES[0], choices: makeDraftChoices(rng, 0, used) };
+  }
   const state = {
-    seed, squad, lineup: squad.slice(0, 5).map((p) => p.id), bench: squad.slice(5).map((p) => p.id),
-    strikes: 0, currentNode: null, pending: null, visited: [], results: [], reward: null, attempts: 0, signings: 0,
+    seed, squad, lineup, bench, formation: '1-2-1', draft,
+    strikes: 0, currentNode: null, pending: draft ? 'draft' : null, visited: [], results: [], reward: null, attempts: 0, signings: 0,
     done: null, log: [], rng: rng.getState(),
   };
   return wrap(state, nodes);
@@ -144,11 +153,22 @@ function wrap(state, nodes) {
     const starters = rng.shuffle(state.lineup.map(player));
     const options = starters.slice(0, 2).map((p) => {
       const s = rng.pick(KEY_STATS[p.role].slice(0, 2));
-      return { label: p.name, hint: `+1 ${STAT_LABEL[s]}`, text: `${p.name} keeps improving.`, fx: [{ op: 'stat', id: p.id, stat: s, d: 1 }] };
+      const before = p[s], after = clampStat(before + 1);
+      return {
+        kind: 'boost', label: p.name, hint: `${STAT_LABEL[s]} ${before} → ${after}`,
+        stat: s, before, after, isStarter: true,
+        text: `${p.name} improved (${STAT_LABEL[s]} ${after}).`,
+        fx: [{ op: 'stat', id: p.id, stat: s, d: 1 }],
+      };
     });
     const out = casting.weakest();
     const p = casting.signing(0.7);
-    options.push({ label: `Sign ${p.name}`, hint: `Replaces ${out.name}`, text: `${p.name} joins the squad.`, player: p, fx: [{ op: 'replace', id: out.id, player: p }] });
+    options.push({
+      kind: 'sign', label: `Sign ${p.name}`, hint: `Replaces ${out.name}`,
+      text: `${p.name} joins the squad.`, player: p, outPlayer: out,
+      isStarter: state.lineup.includes(out.id),
+      fx: [{ op: 'replace', id: out.id, player: p }],
+    });
     return options;
   }
 
@@ -156,6 +176,31 @@ function wrap(state, nodes) {
     state, nodes,
     node,
     player,
+    pickDraft(i) {
+      const d = state.draft;
+      if (!d || !d.choices[i]) return false;
+      const chosen = d.choices[i];
+      state.squad.push(chosen);
+      if (state.lineup.length < 5) state.lineup.push(chosen.id);
+      else state.bench.push(chosen.id);
+      d.round++;
+      if (d.round >= d.total) {
+        state.draft = null;
+        state.pending = null;
+      } else {
+        const used = new Set(state.squad.map((p) => p.name));
+        d.role = DRAFT_ROLES[d.round];
+        d.choices = makeDraftChoices(rng, d.round, used);
+      }
+      save();
+      return true;
+    },
+    setFormation(key) {
+      if (!FORMATIONS[key]) return false;
+      state.formation = key;
+      save();
+      return true;
+    },
     // Node ids you can walk to right now.
     available() {
       if (state.done || state.pending) return [];
@@ -213,6 +258,7 @@ function wrap(state, nodes) {
           { name: 'Sunday Five', colors: HOME_COLORS, players: state.lineup.map(player), bench: state.bench.map(player) },
           { name: o.name, colors: o.colors, players: o.players, bench: o.bench },
         ],
+        formations: [state.formation || '1-2-1', o.formation || '1-2-1'],
         seed: (state.seed * 7919 + n.col * 104729 + n.row * 1299 + state.attempts * 15485863) >>> 0,
         calls: ['hold', o.style],
         autoCall: [false, true],

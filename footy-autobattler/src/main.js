@@ -45,17 +45,25 @@ function toTitle() {
   app.campaign = null; startDemo();
   show('title', S.titleScreen({
     canContinue: !!store.get(),
-    onNew: () => wipe(() => { app.campaign = createCampaign((Math.random() * 2 ** 31) | 0); save(); toMap(); }),
+    onNew: () => wipe(() => { app.campaign = createCampaign((Math.random() * 2 ** 31) | 0); save(); toDraft(); }),
     onContinue: () => wipe(() => { try { app.campaign = loadCampaign(store.get()); resume(); } catch { store.set(null); toTitle(); } }),
   }));
 }
 function startDemo() {
-  const demo = createCampaign((Math.random() * 1e6) | 0); demo.enter(demo.available()[0]);
+  const demo = createCampaign((Math.random() * 1e6) | 0, { skipDraft: true }); demo.enter(demo.available()[0]);
   beginMatch(demo.matchSetup());
 }
 function resume() {
   const p = app.campaign.state.pending;
-  if (p === 'match') toLineup(); else if (p === 'event') { toMap(); openEvent(); } else if (p === 'reward') { toMap(); ui.append(S.rewardCard(app.campaign, rewardHandlers())); } else toMap();
+  if (p === 'draft') toDraft(); else if (p === 'match') toLineup(); else if (p === 'event') { toMap(); openEvent(); } else if (p === 'reward') { toMap(); ui.append(S.rewardCard(app.campaign, rewardHandlers())); } else toMap();
+}
+function toDraft() {
+  save(); view.clear(); app.match = null;
+  if (!app.campaign.state.draft) { toMap(); return; }
+  show('draft', S.draftScreen(app.campaign, {
+    onPick: (i) => { app.campaign.pickDraft(i); save(); if (app.campaign.state.draft) toDraft(); else wipe(toMap); },
+    onQuit: () => wipe(toTitle),
+  }));
 }
 const rewardHandlers = () => ({ onReward: (i) => { const r = app.campaign.chooseOption(i); save(); return r; }, onDone: () => toMap() });
 
@@ -111,7 +119,7 @@ function fulltime() {
   hud.quiet();
   const run = app.campaign, result = run.recordResult(app.match.state.score); save();
   const party = () => { if (run.state.done !== 'won') return; pitch.locals.cheer(true); for (const x of [-9, -3, 3, 9]) view.fx.confetti(x, 2, ['#ff6b57', '#ffcf56', '#fff6df', '#36b5b0'], 100); };
-  const next = () => (run.state.done ? (party(), show('end', S.endScreen(run, { onNew: () => wipe(() => { app.campaign = createCampaign((Math.random() * 2 ** 31) | 0); toMap(); }), onTitle: () => wipe(toTitle) }))) : wipe(toMap));
+  const next = () => (run.state.done ? (party(), show('end', S.endScreen(run, { onNew: () => wipe(() => { app.campaign = createCampaign((Math.random() * 2 ** 31) | 0); toDraft(); }), onTitle: () => wipe(toTitle) }))) : wipe(toMap));
   show('result', S.resultPanel({ state: app.match.state, setup: app.setup, result, scorers: app.scorers, run, ...rewardHandlers(), onDone: next }));
 }
 function togglePause() {

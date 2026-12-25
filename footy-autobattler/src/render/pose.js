@@ -63,6 +63,21 @@ export const CLIPS = {
     [0.11, { hRp: 0.95, kR: 0.12, aR: 0.15, hLp: -0.05, kL: 0.22, pitch: 0, spY: 0.25, pelY: 0.4, sLp: -0.35, sLr: 0.5, sRp: 0.55, sRr: 0.35 }],
     [0.28, { hRp: 0.45, kR: 0.4, aR: 0, hLp: 0.05, kL: 0.3, pitch: -0.06, spY: 0.05, pelY: 0.05 }],
   ], { fadeIn: 0.08, fadeOut: 0.16, rate: 42 }),
+  poke: clip([
+    [0, { plant: 1, pitch: -0.22, hRp: 0.4, kR: 0.65, hLp: 0.2, kL: 0.55, sLp: 0.4, sLr: 0.7, sRp: -0.4, sRr: 0.6 }],
+    [0.1, { plant: 1, pitch: -0.36, hRp: 1.05, kR: 0.14, aR: 0.15, hLp: -0.25, kL: 0.45, spY: 0.28, sLp: -0.3, sLr: 0.95, sRp: 0.5, sRr: 0.7 }],
+    [0.26, { plant: 1, pitch: -0.14, hRp: 0.4, kR: 0.5, hLp: 0.1, kL: 0.35, spY: 0.05 }],
+  ], { fadeIn: 0.05, fadeOut: 0.14, rate: 36 }),
+  chest: clip([
+    [0, { pitch: 0.22, spP: 0.28, hdP: -0.15, sLp: -0.35, sLr: 1.05, eL: 0.4, sRp: -0.35, sRr: 1.05, eR: 0.4 }],
+    [0.14, { pitch: 0.1, spP: 0.12, hdP: -0.2, sLp: -0.15, sLr: 0.85, sRp: -0.15, sRr: 0.85 }],
+    [0.28, { pitch: -0.06, spP: 0, hdP: 0, sLp: 0.1, sLr: 0.4, sRp: 0.1, sRr: 0.4 }],
+  ], { fadeIn: 0.05, fadeOut: 0.14, rate: 30 }),
+  head: clip([
+    [0, { lift: 0.18, pitch: 0.18, spP: 0.22, hdP: 0.35, sLp: 0.4, sLr: 0.95, sRp: 0.4, sRr: 0.95 }],
+    [0.12, { lift: 0.24, pitch: -0.22, spP: -0.28, hdP: -0.45, sLp: -0.2, sLr: 0.8, sRp: -0.2, sRr: 0.8 }],
+    [0.28, { lift: 0, pitch: -0.06, spP: 0, hdP: 0 }],
+  ], { fadeIn: 0.05, fadeOut: 0.14, rate: 32 }),
   slide: clip([
     [0, { plant: 1, pitch: -0.15, hRp: 0.6, kR: 0.8, hLp: 0.3, kL: 1.0, py: 0.7 }],
     [0.12, { plant: 0, py: 0.27, pitch: 0.95, roll: -0.18, hRp: 0.55, hRr: 0.12, kR: 0.05, aR: 0.25, hLp: 1.0, hLr: 0.45, kL: 2.05, aL: -0.4, spP: -0.35, hdP: -0.45, sRp: 0.5, sRr: 1.2, eR: 0.3, sLp: -1.15, sLr: 0.5, eL: 0.1 }],

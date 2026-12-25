@@ -256,8 +256,8 @@ function onBall(me, view, plan) {
 }
 
 // ---------- our ball, but not at my feet ----------
-function homeSpot(slot, shape, ball, shiftX, width) {
-  const h = shape.homes[slot];
+function homeSpot(slot, shape, ball, shiftX, width, homes = shape.homes) {
+  const h = homes[slot] ?? shape.homes[slot];
   return inside({ x: h.x + shiftX + ball.x * shape.followX, z: h.z * width + ball.z * shape.followZ }, 1.3);
 }
 
@@ -289,7 +289,7 @@ function support(me, view, plan, rng, ball = view.ball) {
 
   // Otherwise find a useful spot around home: open, reachable by a pass, away from mates.
   const post = postFor(me, view);
-  const home = homeSpot(post, T.attack, ball, plan.attackX, plan.width);
+  const home = homeSpot(post, T.attack, ball, plan.attackX, plan.width, view.formation?.attackHomes);
   const mates = view.us.filter((p) => p.id !== me.id && p.role !== 'gk');
   const price = (spot) => {
     const d = dist(ball, spot);
@@ -319,8 +319,10 @@ function support(me, view, plan, rng, ball = view.ball) {
 function postFor(me, view) {
   const gone = view.owner?.slot;
   if (me.role !== 'mid' || (gone !== 4 && gone !== 1)) return me.slot;
+  const mids = view.us.filter((p) => p.role === 'mid');
+  if (!mids.length) return me.slot;
   const pull = (p) => (gone === 4 ? p.x : -p.x) + (p.memo.post === gone ? 5 : 0) + p.slot * 0.01;
-  const pick = view.us.filter((p) => p.role === 'mid').sort((a, b) => pull(b) - pull(a))[0];
+  const pick = mids.sort((a, b) => pull(b) - pull(a))[0];
   return pick.id === me.id ? gone : me.slot;
 }
 const runTo = (spot, job, memo) => ({ job, moveTo: spot, sprint: true, memo });
@@ -330,7 +332,7 @@ function defend(me, view, plan, rng, ball = view.ball) {
   const D = T.defend, team = outfield(view.us), carrier = view.owner;
   // A keeper with the ball in his hands: nobody can win it, so everyone drops off.
   const drop = view.inHands ? T.press.keeperDrop : 0;
-  const home = (slot) => homeSpot(slot, D, ball, plan.defendX - drop, plan.defendWidth);
+  const home = (slot) => homeSpot(slot, D, ball, plan.defendX - drop, plan.defendWidth, view.formation?.defendHomes);
 
   // Who presses? The one who gets there first, with a bonus for whoever is already doing it.
   const keeperHasIt = view.inHands || (carrier && carrier.role === 'gk');
@@ -382,7 +384,8 @@ function defend(me, view, plan, rng, ball = view.ball) {
   const danger = clamp(1 - (man.x + 8) / 18, 0, 1);
   const goalSide = towards({ x: man.x + man.vx * 0.3, z: man.z + man.vz * 0.3 }, OWN, T.press.markGap + (1 - danger) * 1.5);
   const tight = towards(goalSide, ball, 0.9);
-  const loose = clamp(D.zonal[me.slot] * plan.zonal * calm * (1.25 - danger), 0, 1);
+  const zonalArr = view.formation?.zonal ?? D.zonal;
+  const loose = clamp(zonalArr[me.slot] * plan.zonal * calm * (1.25 - danger), 0, 1);
   const breaking = man.vx < -3.5 && man.x < 6; // he is running at our goal: go with him
   const lead = breaking ? 0.35 : 1;
   const spot = inside({ x: tight.x + (zone.x - tight.x) * loose * lead - (breaking ? T.press.dropOff : 0), z: tight.z + (zone.z - tight.z) * loose * lead });

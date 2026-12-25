@@ -206,6 +206,30 @@ svg { display: block; width: 100%; height: 100%; }
 .faces { display: flex; gap: .4rem; }
 .pause { width: 17rem; justify-items: stretch; text-align: center; }
 
+.draft { display: grid; grid-template-rows: auto 1fr auto; background: repeating-linear-gradient(100deg, #a9da7b 0 8rem, #9dd26f 8rem 16rem); }
+.draft header { display: flex; justify-content: space-between; align-items: center; padding: .7rem 1.2rem; }
+.draftbody { display: grid; align-content: center; justify-items: center; gap: 1.2rem; padding: 1rem; overflow: auto; }
+.drafthead { text-align: center; background: var(--cream); padding: .8rem 1.6rem; border-radius: 1.2rem; box-shadow: var(--edge); }
+.drafthead h2 { font-size: 1.9rem; margin-bottom: .25rem; }
+.drafthead p { font-size: 1rem; color: var(--soft); }
+.draftgrid { display: flex; gap: 1.1rem; flex-wrap: wrap; justify-content: center; }
+.draftpick { display: grid; gap: .5rem; justify-items: stretch; transition: transform .14s; }
+.draftpick:hover { transform: translateY(-.25rem); }
+.draftpick .pcard { text-align: left; }
+.pickcta { background: var(--butter); box-shadow: 0 .22rem 0 #d99b22; border-radius: .9rem; padding: .5rem .8rem; font-weight: 800; text-align: center; font-size: 1rem; }
+.draft footer { display: flex; align-items: center; justify-content: center; gap: .55rem; padding: .65rem 1rem .8rem; background: var(--cream); overflow-x: auto; }
+
+.stage { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--soft); }
+.formbar { display: flex; align-items: center; gap: .45rem; background: var(--cream); padding: .5rem .85rem; border-radius: 1rem; box-shadow: var(--edge); flex-wrap: wrap; }
+.fbtn { background: var(--cream2); padding: .3rem .7rem; border-radius: .7rem; font-size: .92rem; font-weight: 800; }
+.fbtn.sel { background: var(--butter); box-shadow: 0 .15rem 0 #d99b22; }
+.fdesc { margin-left: auto; font-size: .85rem; color: var(--soft); }
+.subinfo { font-size: .9rem; background: var(--cream2); padding: .45rem .85rem; border-radius: .8rem; color: var(--ink); }
+.rewopt { gap: .22rem !important; }
+.rbadge { font-size: .74rem; background: var(--ink); color: var(--cream); padding: .12rem .5rem; border-radius: .5rem; }
+.rhint { font-weight: 800; color: #2b7a3f; }
+.rstats { font-size: .76rem; color: var(--soft); }
+
 .wipe { position: absolute; inset: -5% -30%; background: var(--coral); transform: translateX(-110%) skewX(-12deg); animation: wipe .72s cubic-bezier(.6, 0, .4, 1) forwards; border: solid var(--butter); border-width: 0 1.6rem; z-index: 9; }
 @keyframes wipe { 45%, 55% { transform: translateX(0) skewX(-12deg); } 100% { transform: translateX(110%) skewX(-12deg); } }
 

@@ -66,6 +66,9 @@ export class MatchView {
       if (!f || f.id !== p.id) return;
       if (fresh && p.act === 'kick') f.kick = { n: s.n + WINDUP - Math.round(p.at / STEP), name: 'pass', left: this.leftFoot(p, s.ball) };
       if (fresh && p.act === 'tackle') f.clip = { name: 'slide', n: s.n, missed: false, left: (f.h & 1) === 1 };
+      if (fresh && p.act === 'poke') f.clip = { name: 'poke', n: s.n, left: (f.h & 1) === 1 };
+      if (fresh && p.act === 'chest') f.clip = { name: 'chest', n: s.n, left: false };
+      if (fresh && p.act === 'head') f.clip = { name: 'head', n: s.n, left: false };
       if (fresh && p.act === 'stumble') { if (f.clip?.name === 'slide' && s.n - f.clip.n < 60) f.clip.missed = true; else f.clip = { name: 'stumble', n: s.n, left: (s.n & 1) === 1 }; }
       if (fresh && p.act === 'dive') f.clip = { name: 'dive', n: s.n, side: null };
       if (f.clip?.name === 'dive' && f.clip.side === null && s.n - f.clip.n >= 3) f.clip.side = -p.vx * Math.sin(p.h) + p.vz * Math.cos(p.h);
